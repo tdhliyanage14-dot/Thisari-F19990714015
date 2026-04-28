@@ -1,0 +1,82 @@
+import cv2
+import numpy as np
+import os
+
+def process_biscuits(image_path, biscuit_shape='circular'):
+    # Load the image
+    img = cv2.imread(image_path)
+    if img is None:
+        print(f"Error: Could not read image at {image_path}")
+        return None
+    
+    output = img.copy()
+    
+    # 1. Grayscale Conversion
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    
+    # 2. Image Preprocessing (Blur to remove surface texture)
+    blurred = cv2.GaussianBlur(gray, (7, 7), 0)
+    
+    # 3. Edge Detection (Canny)
+    edges = cv2.Canny(blurred, 50, 150)
+    
+    # 4. Morphological Operations (Dilate to close edge gaps)
+    kernel = np.ones((5,5), np.uint8)
+    dilated = cv2.dilate(edges, kernel, iterations=1)
+    
+    # 5. Contour Detection
+    contours, _ = cv2.findContours(dilated, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    
+    for cnt in contours:
+        area = cv2.contourArea(cnt)
+        if area < 800: # Ignore noise
+            continue
+            
+        perimeter = cv2.arcLength(cnt, True)
+        is_intact = False
+        
+        # Classification Logic
+        if biscuit_shape == 'circular':
+            # Circularity = (4 * pi * Area) / Perimeter^2
+            circularity = (4 * np.pi * area) / (perimeter ** 2)
+            if circularity > 0.82: 
+                is_intact = True
+        else: # Square logic
+            # Solidity = Area / Convex Hull Area
+            hull = cv2.convexHull(cnt)
+            solidity = float(area) / cv2.contourArea(hull)
+            if solidity > 0.93: 
+                is_intact = True
+
+        # 6. Annotation and Labels
+        label = "Intact Biscuit" if is_intact else "Broken Biscuit"
+        color = (0, 255, 0) if is_intact else (0, 0, 255) # Green for Intact, Red for Broken
+        
+        cv2.drawContours(output, [cnt], -1, color, 3)
+        x, y, w, h = cv2.boundingRect(cnt)
+        cv2.putText(output, label, (x, y - 10), cv2.FONT_HERSHEY_SIMPLEX, 1.5, color, 1)
+
+    return output
+
+# --- BATCH PROCESSING SECTION ---
+input_folder = r'C:\Users\amind\Desktop\Image processing\Thisari\square'
+output_folder = os.path.join(input_folder, 'Annotated_Results 24')
+
+if not os.path.exists(output_folder):
+    os.makedirs(output_folder)
+
+for filename in os.listdir(input_folder):
+    if filename.lower().endswith((".jpg", ".jpeg", ".png")):
+        full_path = os.path.join(input_folder, filename)
+        
+        # Use filename to choose between square and circular logic
+        shape_type = 'square' if 'square' in filename.lower() else 'circular'
+        
+        print(f"Processing: {filename} as {shape_type}...")
+        result = process_biscuits(full_path, shape_type)
+        
+        if result is not None:
+            save_path = os.path.join(output_folder, f"annotated_{filename}")
+            cv2.imwrite(save_path, result)
+
+print(f"\nDone! Results saved to: {output_folder}")
